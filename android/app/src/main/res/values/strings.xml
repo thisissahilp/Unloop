@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Unloop</string>
+    <string name="accessibility_service_description">Unloop monitors short-video feeds and browser Shorts/Reels URLs to enforce your focus limits, allow DM-linked Reels without infinite swiping, and show intentionality nudges.</string>
+    <string name="device_admin_description">Protects Unloop from impulsive uninstallation while Strict Mode is enabled. You can deactivate this in Strict Mode settings after completing your cooldown or Partner PIN check.</string>
+</resources>
