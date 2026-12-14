@@ -10,7 +10,7 @@ Unloop is an Android anti-doomscrolling app built with a **Warm Editorial Flutte
 
 | Timer & Milestones | Feed Scope & Payment Pause | Caps & Rhythm | Strict Mode |
 | :---: | :---: | :---: | :---: |
-| ![Timer & Milestones](docs/screenshots/dashboard.png) | ![Feed Scope](docs/screenshots/feed_rules.png) | ![Caps & Rhythm](docs/screenshots/schedule.png) | ![Strict Mode](docs/screenshots/strict_mode.png) |
+| ![Timer & Milestones](docs/screenshots/dashboard.jpg) | ![Feed Scope](docs/screenshots/feed_rules.jpg) | ![Caps & Rhythm](docs/screenshots/schedule.jpg) | ![Strict Mode](docs/screenshots/strict_mode.jpg) |
 
 ---
 
