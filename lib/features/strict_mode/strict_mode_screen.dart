@@ -182,13 +182,16 @@ class _StrictModeScreenState extends State<StrictModeScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text(
-                          'Settings Cooldown Delay',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            color: UnloopPalette.ink,
+                        const Expanded(
+                          child: Text(
+                            'Settings Cooldown Delay',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: UnloopPalette.ink,
+                            ),
                           ),
                         ),
+                        const SizedBox(width: 8),
                         Text(
                           _formatMinutes(config.strictCooldownMinutes),
                           style: const TextStyle(
