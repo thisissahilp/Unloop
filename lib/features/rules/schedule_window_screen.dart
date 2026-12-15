@@ -12,7 +12,7 @@ class ScheduleWindowScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final config = prefs.config;
     final sessionCap = config.sessionCap.clamp(5, 30);
-    final dailyCap = config.dailyCap.clamp(5, 100);
+    final dailyCap = config.dailyCap.clamp(5, 300);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 14, 20, 32),
@@ -212,11 +212,11 @@ class ScheduleWindowScreen extends StatelessWidget {
                 Slider(
                   value: dailyCap.toDouble(),
                   min: 5,
-                  max: 100,
-                  divisions: 19,
+                  max: 300,
+                  divisions: 59,
                   label: '$dailyCap',
                   onChanged: (v) async {
-                    final next = v.round().clamp(5, 100);
+                    final next = v.round().clamp(5, 300);
                     final ok = await prefs.updateConfig({'dailyCap': next});
                     if (!ok && context.mounted) {
                       _showStrictBlockedSnack(context);
@@ -237,7 +237,7 @@ class ScheduleWindowScreen extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        '100',
+                        '300',
                         style: TextStyle(
                           fontSize: 11,
                           color: UnloopPalette.muted,

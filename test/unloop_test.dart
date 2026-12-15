@@ -136,11 +136,31 @@ void main() {
     expect(parsed.enabledApps.containsKey('in.mohalla.video'), isFalse);
 
     await NativeBridge.updateConfig({'sessionCap': 2, 'dailyCap': 3});
-    final updateCall =
+    var updateCall =
         methodCalls.lastWhere((c) => c.method == 'updateConfig');
-    final sentArgs = Map<String, dynamic>.from(updateCall.arguments as Map);
+    var sentArgs = Map<String, dynamic>.from(updateCall.arguments as Map);
     expect(sentArgs['sessionCap'], 5);
     expect(sentArgs['dailyCap'], 5);
+
+    final highParsed = ScrollGuardConfig.fromMap({
+      'dailyCap': 250,
+    });
+    expect(highParsed.dailyCap, 250);
+
+    final overParsed = ScrollGuardConfig.fromMap({
+      'dailyCap': 450,
+    });
+    expect(overParsed.dailyCap, 300);
+
+    await NativeBridge.updateConfig({'dailyCap': 300});
+    updateCall = methodCalls.lastWhere((c) => c.method == 'updateConfig');
+    sentArgs = Map<String, dynamic>.from(updateCall.arguments as Map);
+    expect(sentArgs['dailyCap'], 300);
+
+    await NativeBridge.updateConfig({'dailyCap': 450});
+    updateCall = methodCalls.lastWhere((c) => c.method == 'updateConfig');
+    sentArgs = Map<String, dynamic>.from(updateCall.arguments as Map);
+    expect(sentArgs['dailyCap'], 300);
   });
 
   testWidgets(

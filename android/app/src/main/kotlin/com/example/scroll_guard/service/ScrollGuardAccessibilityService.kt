@@ -66,7 +66,7 @@ class ScrollGuardAccessibilityService : AccessibilityService() {
         overlayManager = OverlayManager(this)
         floatingPill = FloatingReelPillOverlay(this)
         usageStatsHelper = UsageStatsHelper(this)
-        Log.d(TAG_FEED, "ScrollGuardAccessibilityService connected; overlayGranted=${floatingPill.canDrawOverlays()}")
+        Log.i(TAG_FEED, "ScrollGuardAccessibilityService connected; overlayGranted=${floatingPill.canDrawOverlays()}")
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -117,15 +117,22 @@ class ScrollGuardAccessibilityService : AccessibilityService() {
             return
         }
 
-        // 1. Intentionality prompt on Instagram / YouTube entry.
-        if ((pkg == FeedDetector.PKG_INSTAGRAM || pkg == FeedDetector.PKG_YOUTUBE) &&
+        // 1. Intentionality prompt on Instagram / YouTube / Snapchat entry.
+        if ((pkg == FeedDetector.PKG_INSTAGRAM ||
+                pkg == FeedDetector.PKG_YOUTUBE ||
+                pkg == FeedDetector.PKG_SNAPCHAT) &&
             engine.isAppEnabled(pkg) &&
             engine.isIntentionalityPromptEnabled() &&
             !promptShownForVisit.contains(pkg) &&
-            eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+            (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || isNewVisit)
         ) {
             promptShownForVisit.add(pkg)
-            val label = if (pkg == FeedDetector.PKG_INSTAGRAM) "Instagram" else "YouTube"
+            val label = when (pkg) {
+                FeedDetector.PKG_INSTAGRAM -> "Instagram"
+                FeedDetector.PKG_YOUTUBE -> "YouTube"
+                else -> "Snapchat"
+            }
+            Log.i(TAG_FEED, "Showing Intentionality Prompt for $label (eventType=$eventType isNewVisit=$isNewVisit)")
             overlayManager.showIntentionalityPrompt(
                 appLabel = label,
                 onDmOrSearch = { /* Intentional use granted for this visit */ },
@@ -316,6 +323,14 @@ class ScrollGuardAccessibilityService : AccessibilityService() {
         if (::overlayManager.isInitialized) {
             overlayManager.hideAllOverlays()
         }
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        hideFloatingPill()
+        if (::overlayManager.isInitialized) {
+            overlayManager.hideAllOverlays()
+        }
+        return super.onUnbind(intent)
     }
 
     override fun onDestroy() {

@@ -1,5 +1,6 @@
 package com.example.scroll_guard.detectors
 
+import android.graphics.Rect
 import android.os.Build
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
@@ -29,21 +30,14 @@ class FeedDetector {
         )
 
         private const val SCROLL_DEBOUNCE_MS = 750L
-        private const val DM_CONTEXT_GRACE_MS = 4500L
+        private const val DM_CONTEXT_GRACE_MS = 15_000L
         private const val MAX_BFS_NODES = 140
-        private const val MIN_FULL_SCREEN_NODES = 6
 
-        // Dedicated full-screen Reels viewer containers ONLY (excludes Home/Explore inline clips_video_container & clips_tab).
+        // Exclusive full-screen Reels viewer containers (ordered most-common first).
         private val IG_REEL_VIEWER_IDS = listOf(
             "clips_viewer_view_pager",
-            "clips_swipe_refresh_container",
             "clips_viewer_root",
             "clips_viewer_video_layout"
-        )
-
-        private val IG_REEL_VIEWER_SUBSTRINGS = listOf(
-            "clips_viewer",
-            "clips_swipe"
         )
 
         // Instagram Stories use "reel_viewer_*" / "story_viewer_*".
@@ -55,7 +49,15 @@ class FeedDetector {
 
         private val IG_DM_PRIMARY_IDS = listOf(
             "direct_thread_content_root",
+            "direct_thread_content_below_action_bar",
+            "direct_thread_header",
+            "direct_thread_lazy_column_host",
+            "thread_view_root",
+            "thread_fragment_container",
+            "message_thread_container",
+            "message_list_refresh_container",
             "message_list",
+            "message_composer_bar",
             "direct_inbox_recycler_view",
             "row_thread_composer_edittext"
         )
@@ -63,8 +65,18 @@ class FeedDetector {
         private val IG_EXPLORE_SEARCH_IDS = listOf(
             "action_bar_search_edit_text",
             "search_edit_text",
+            "search_bar_real_field",
             "explore_grid_recycler_view",
+            "discovery_recycler_view",
             "search_results_list"
+        )
+
+        private val IG_HOME_FEED_IDS = listOf(
+            "feed_recycler",
+            "main_feed_recycler_view",
+            "row_feed_photo_profile_name",
+            "row_feed_button_like",
+            "row_feed_profile_header"
         )
 
         // Excludes reel_recycler which appears as a horizontal Shorts shelf on YouTube Home.
@@ -75,16 +87,26 @@ class FeedDetector {
             "reel_player_underlay"
         )
 
-        // Excludes generic "opera_" used by Snapchat Stories; matches Spotlight only.
+        // Excludes generic "opera_" (Stories) and "spotlight_tab" (bottom nav button); matches Spotlight player/feed only.
         private val SNAPCHAT_SPOTLIGHT_IDS = listOf(
-            "spotlight",
             "spotlight_feed",
             "spotlight_player",
-            "spotlight_tab"
+            "spotlight_opera_view",
+            "spotlight_video_container"
+        )
+
+        private val SNAPCHAT_EXCLUSION_IDS = listOf(
+            "chat_input_text_field",
+            "chat_message_list",
+            "friends_feed_recycler",
+            "camera_capture_button",
+            "discover_feed_recycler",
+            "snap_map_container"
         )
     }
 
     private var lastDmContextMs: Long = 0L
+    private var lastIgScreenWasDm: Boolean = false
     private var inInstagramReels: Boolean = false
     private var inDmReelException: Boolean = false
     private var lastActiveFeedPkg: String? = null
@@ -107,6 +129,7 @@ class FeedDetector {
         if (packageName == null || packageName == PKG_INSTAGRAM) {
             inInstagramReels = false
             inDmReelException = false
+            lastIgScreenWasDm = false
             lastScrollIndex.remove(PKG_INSTAGRAM)
         }
         if (packageName == null || packageName == lastActiveFeedPkg) {
@@ -137,9 +160,13 @@ class FeedDetector {
             )
         }
 
+        // For Instagram, strictly require rootInActiveWindow (never fall back to event.source).
+        if (packageName == PKG_INSTAGRAM) {
+            return inspectInstagram(event, rootNode, isScrollEvent, nowMs)
+        }
+
         val effectiveRoot = rootNode ?: event.source
         return when (packageName) {
-            PKG_INSTAGRAM -> inspectInstagram(event, effectiveRoot, isScrollEvent, nowMs)
             PKG_YOUTUBE -> inspectYouTube(event, effectiveRoot, isScrollEvent, nowMs)
             PKG_SNAPCHAT -> inspectSnapchat(event, effectiveRoot, isScrollEvent, nowMs)
             else -> DetectionResult(false, false, false, false)
@@ -152,45 +179,56 @@ class FeedDetector {
         isScrollEvent: Boolean,
         nowMs: Long
     ): DetectionResult {
-        // Ultra-fast path on scroll source viewId.
+        // Ultra-fast exit on scroll source viewId belonging to DMs, Stories, Explore, or Home.
         val sourceId = event.source?.viewIdResourceName?.lowercase() ?: ""
         if (sourceId.isNotEmpty()) {
-            if (sourceId.contains("direct_") ||
+            if (sourceId.contains("direct_thread") ||
+                sourceId.contains("direct_inbox") ||
                 sourceId.contains("message_list") ||
-                sourceId.contains("inbox") ||
-                sourceId.contains("thread_")
+                sourceId.contains("message_thread") ||
+                sourceId.contains("thread_view") ||
+                sourceId.contains("row_thread_composer")
             ) {
+                if (inInstagramReels) {
+                    Log.i(TAG, "Fast exit Instagram Reels -> DM ($sourceId)")
+                    resetPackageState(PKG_INSTAGRAM)
+                }
                 lastDmContextMs = nowMs
-                if (inInstagramReels) {
-                    Log.d(TAG, "Fast exit Instagram Reels -> DM ($sourceId)")
-                    resetPackageState(PKG_INSTAGRAM)
+                lastIgScreenWasDm = true
+                if (isScrollEvent) {
+                    Log.i(
+                        TAG,
+                        "IG_SCROLL pkg=$PKG_INSTAGRAM eventType=${event.eventType} sourceId=$sourceId rootNull=${rootNode == null} inInstagramReels=false result=IGNORED(dm_source)"
+                    )
                 }
                 return DetectionResult(false, false, false, false)
             }
-            if (sourceId.contains("reel_viewer") ||
-                sourceId.contains("story_viewer") ||
-                sourceId.contains("explore") ||
-                sourceId.contains("search") ||
-                sourceId.contains("feed_recycler") ||
-                sourceId.contains("main_feed")
+            if (sourceId.contains("reel_viewer_root") ||
+                sourceId.contains("story_viewer")
             ) {
                 if (inInstagramReels) {
-                    Log.d(TAG, "Fast exit Instagram Reels -> Home/Explore/Stories ($sourceId)")
+                    Log.i(TAG, "Fast exit Instagram Reels -> Stories ($sourceId)")
                     resetPackageState(PKG_INSTAGRAM)
                 }
+                lastIgScreenWasDm = false
+                lastDmContextMs = 0L
+                if (isScrollEvent) {
+                    Log.i(
+                        TAG,
+                        "IG_SCROLL pkg=$PKG_INSTAGRAM eventType=${event.eventType} sourceId=$sourceId rootNull=${rootNode == null} inInstagramReels=false result=IGNORED(stories_source)"
+                    )
+                }
                 return DetectionResult(false, false, false, false)
-            }
-            if (isScrollEvent && IG_REEL_VIEWER_SUBSTRINGS.any { sourceId.contains(it) }) {
-                return handleInstagramReelsActive(
-                    isScrollEvent = true,
-                    event = event,
-                    selectedTabMatched = false,
-                    nowMs = nowMs
-                )
             }
         }
 
         if (rootNode == null) {
+            if (isScrollEvent) {
+                Log.i(
+                    TAG,
+                    "IG_SCROLL pkg=$PKG_INSTAGRAM eventType=${event.eventType} rootNull=true inInstagramReels=$inInstagramReels result=IGNORED(null_root)"
+                )
+            }
             return if (inInstagramReels) {
                 DetectionResult(true, false, inDmReelException, false)
             } else {
@@ -198,76 +236,126 @@ class FeedDetector {
             }
         }
 
-        // Fast Binder lookups with immediate exclusions for DMs, Stories, and Explore/Search.
-        val isDmContext = hasAnyViewId(rootNode, PKG_INSTAGRAM, IG_DM_PRIMARY_IDS)
-        if (isDmContext) {
-            lastDmContextMs = nowMs
-        }
-        val isStoriesUi = !isDmContext && hasAnyViewId(rootNode, PKG_INSTAGRAM, IG_STORY_PRIMARY_IDS)
-        val isExploreOrSearch = !isDmContext && !isStoriesUi &&
-            hasAnyViewId(rootNode, PKG_INSTAGRAM, IG_EXPLORE_SEARCH_IDS)
-        val hasReelsViewerId = !isDmContext && !isStoriesUi && !isExploreOrSearch &&
-            hasAnyViewId(rootNode, PKG_INSTAGRAM, IG_REEL_VIEWER_IDS)
+        val rootBounds = Rect()
+        rootNode.getBoundsInScreen(rootBounds)
 
-        var selectedReelsTab = false
-        var otherTabSelected = false
-        var hasComposerOrSearchEditText = false
-        var bfsReelsMatch = false
-        var bfsExclusion = false
-        var visitedNodes = 0
+        // Check exclusive full-screen Reels viewer first so background Home/Explore fragments
+        // underneath pushed Reels do not suppress active full-screen Reels.
+        val matchedReelsViewerId = findVisibleFullScreenViewId(
+            rootNode = rootNode,
+            packagePrefix = PKG_INSTAGRAM,
+            ids = IG_REEL_VIEWER_IDS,
+            rootBounds = rootBounds
+        )
+        val hasExclusiveReelsViewer = matchedReelsViewerId != null
 
-        if (!isDmContext && !isStoriesUi && !isExploreOrSearch) {
-            val bfs = quickScanInstagram(rootNode, checkReelsMatch = !hasReelsViewerId)
-            selectedReelsTab = bfs.selectedReelsTab
-            otherTabSelected = bfs.otherTabSelected
-            hasComposerOrSearchEditText = bfs.hasBlockingEditText
-            bfsReelsMatch = bfs.positiveMatched
-            bfsExclusion = bfs.negativeMatched
-            visitedNodes = bfs.visitedNodes
-            if (bfs.negativeIdMatched == "direct_") {
-                lastDmContextMs = nowMs
+        val isBackgroundFeedSource = sourceId.contains("explore_grid") ||
+            sourceId.contains("search_results") ||
+            sourceId.contains("feed_recycler") ||
+            sourceId.contains("main_feed") ||
+            sourceId.contains("row_feed")
+        if (isBackgroundFeedSource && !hasExclusiveReelsViewer) {
+            if (inInstagramReels) {
+                Log.i(TAG, "Fast exit Instagram Reels -> Home/Explore ($sourceId)")
+                resetPackageState(PKG_INSTAGRAM)
             }
+            lastIgScreenWasDm = false
+            lastDmContextMs = 0L
+            if (isScrollEvent) {
+                Log.i(
+                    TAG,
+                    "IG_SCROLL pkg=$PKG_INSTAGRAM eventType=${event.eventType} sourceId=$sourceId rootNull=false inInstagramReels=false result=IGNORED(non_reels_source)"
+                )
+            }
+            return DetectionResult(false, false, false, false)
         }
 
-        val eventClass = event.className?.toString() ?: ""
-        val isActualReelsViewer = hasReelsViewerId ||
-            bfsReelsMatch ||
-            eventClass.contains("ClipsViewer", ignoreCase = true)
+        // Inspect visible DM, Stories, and (when no full-screen viewer) Home/Explore exclusions.
+        val isDmContext = hasVisibleViewId(rootNode, PKG_INSTAGRAM, IG_DM_PRIMARY_IDS, rootBounds)
+        val isStoriesUi = hasVisibleViewId(rootNode, PKG_INSTAGRAM, IG_STORY_PRIMARY_IDS, rootBounds)
+        val isExploreOrSearch = if (hasExclusiveReelsViewer) {
+            false
+        } else {
+            hasVisibleViewId(rootNode, PKG_INSTAGRAM, IG_EXPLORE_SEARCH_IDS, rootBounds)
+        }
+        val isHomeFeed = if (hasExclusiveReelsViewer) {
+            false
+        } else {
+            hasVisibleViewId(rootNode, PKG_INSTAGRAM, IG_HOME_FEED_IDS, rootBounds)
+        }
+        val bfs = quickScanInstagram(
+            rootNode = rootNode,
+            rootBounds = rootBounds,
+            ignoreHomeAndExplore = hasExclusiveReelsViewer
+        )
 
-        // Require actual full-screen Reels viewer OR (Reels tab explicitly selected with no other tab/search/DM/story signals).
-        val baseExcluded = isDmContext ||
-            isStoriesUi ||
+        val dmNegPrefixes = listOf(
+            "direct_thread_",
+            "direct_inbox_",
+            "thread_view_",
+            "message_thread_",
+            "message_list",
+            "inbox_refreshable",
+            "row_thread_composer"
+        )
+        val dmSignal = isDmContext || dmNegPrefixes.any { bfs.negativeIdMatched?.startsWith(it) == true || bfs.negativeIdMatched?.contains(it, ignoreCase = true) == true }
+        val nonDmExclusionSignal = isHomeFeed ||
             isExploreOrSearch ||
-            bfsExclusion ||
-            hasComposerOrSearchEditText
+            isStoriesUi ||
+            bfs.otherTabSelected
 
-        val isReelsUi = !baseExcluded &&
-            (isActualReelsViewer || (selectedReelsTab && !otherTabSelected))
-        val excluded = baseExcluded || (!isActualReelsViewer && otherTabSelected)
+        val hasAnyExclusion = isDmContext ||
+            isStoriesUi ||
+            bfs.negativeMatched ||
+            bfs.hasBlockingEditText ||
+            (!hasExclusiveReelsViewer && (isExploreOrSearch || isHomeFeed || bfs.otherTabSelected))
+
+        // Strictly require an exclusive visible full-screen Reels viewer ID; ignore background Home/Explore when active.
+        val isReelsUi = hasExclusiveReelsViewer && !hasAnyExclusion
 
         if (!isReelsUi) {
-            if (inInstagramReels &&
-                (excluded ||
-                    visitedNodes >= MIN_FULL_SCREEN_NODES ||
-                    event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
-            ) {
-                Log.d(
+            val matchedNeg = bfs.negativeIdMatched?.lowercase() ?: ""
+            val reason = when {
+                dmSignal -> "dm"
+                isHomeFeed || matchedNeg.contains("feed_recycler") || matchedNeg.contains("main_feed") || matchedNeg.contains("row_feed_") -> "home"
+                isExploreOrSearch || matchedNeg.contains("explore_") || matchedNeg.contains("discovery_") || matchedNeg.contains("search_edit") || matchedNeg.contains("search_bar") -> "explore"
+                isStoriesUi || matchedNeg.contains("reel_viewer_root") || matchedNeg.contains("story_viewer") -> "stories"
+                bfs.otherTabSelected -> "other_tab"
+                bfs.hasBlockingEditText -> "edit_text"
+                bfs.negativeMatched -> "excl_${bfs.negativeIdMatched}"
+                !hasExclusiveReelsViewer -> "no_viewer_id"
+                else -> "not_fullscreen_reels"
+            }
+            if (isScrollEvent) {
+                Log.i(
                     TAG,
-                    "Exited Instagram Reels (dm=$isDmContext stories=$isStoriesUi explore=$isExploreOrSearch otherTab=$otherTabSelected editText=$hasComposerOrSearchEditText nodes=$visitedNodes)"
+                    "IG_SCROLL pkg=$PKG_INSTAGRAM eventType=${event.eventType} visitedNodes=${bfs.visitedNodes} viewerId=$matchedReelsViewerId isReelsUi=false isHomeFeed=$isHomeFeed isExploreOrSearch=$isExploreOrSearch isDmContext=$isDmContext otherTab=${bfs.otherTabSelected} inInstagramReels=$inInstagramReels result=IGNORED($reason)"
+                )
+            }
+            if (inInstagramReels) {
+                Log.i(
+                    TAG,
+                    "Exited Instagram Reels (reason=$reason viewerId=$matchedReelsViewerId otherTab=${bfs.otherTabSelected} editText=${bfs.hasBlockingEditText} nodes=${bfs.visitedNodes})"
                 )
                 resetPackageState(PKG_INSTAGRAM)
             }
-            return if (inInstagramReels) {
-                DetectionResult(true, false, inDmReelException, false)
-            } else {
-                DetectionResult(false, false, false, false)
+            if (dmSignal) {
+                lastDmContextMs = nowMs
+                lastIgScreenWasDm = true
+            } else if (nonDmExclusionSignal) {
+                lastIgScreenWasDm = false
+                lastDmContextMs = 0L
             }
+            return DetectionResult(false, false, false, false)
         }
 
+        // If a background Home/Explore recycler emitted a scroll while full-screen Reels is active, ignore without hiding.
+        val countThisScroll = isScrollEvent && !isBackgroundFeedSource
         return handleInstagramReelsActive(
-            isScrollEvent = isScrollEvent,
+            isScrollEvent = countThisScroll,
             event = event,
-            selectedTabMatched = selectedReelsTab,
+            selectedTabMatched = bfs.selectedReelsTab,
+            matchedViewerId = matchedReelsViewerId ?: "",
             nowMs = nowMs
         )
     }
@@ -276,6 +364,7 @@ class FeedDetector {
         isScrollEvent: Boolean,
         event: AccessibilityEvent,
         selectedTabMatched: Boolean,
+        matchedViewerId: String,
         nowMs: Long
     ): DetectionResult {
         val wasInReels = inInstagramReels
@@ -283,16 +372,18 @@ class FeedDetector {
         lastActiveFeedPkg = PKG_INSTAGRAM
 
         if (!wasInReels) {
-            val cameFromDm = (nowMs - lastDmContextMs) <= DM_CONTEXT_GRACE_MS && !selectedTabMatched
+            val cameFromDm = !selectedTabMatched &&
+                (lastIgScreenWasDm || (nowMs - lastDmContextMs) <= DM_CONTEXT_GRACE_MS)
+            lastIgScreenWasDm = false
             if (cameFromDm) {
                 inDmReelException = true
                 lastCountedScrollMs[PKG_INSTAGRAM] = nowMs
-                Log.d(TAG, "Entered Instagram Reels from DM (initial reel allowed)")
+                Log.i(TAG, "Entered Instagram Reels from DM (viewerId=$matchedViewerId initial reel allowed)")
                 return DetectionResult(true, true, isDmInitialReel = true, isDmSwipeOut = false)
             } else {
                 inDmReelException = false
                 val canCount = checkAndUpdateDebounce(PKG_INSTAGRAM, nowMs)
-                Log.d(TAG, "Entered Instagram Reels viewer (count=$canCount)")
+                Log.i(TAG, "Entered Instagram Reels viewer (viewerId=$matchedViewerId count=$canCount)")
                 return DetectionResult(true, canCount, isDmInitialReel = false, isDmSwipeOut = false)
             }
         }
@@ -300,11 +391,18 @@ class FeedDetector {
         if (isScrollEvent) {
             val debouncedPass = checkScrollAdvance(PKG_INSTAGRAM, event, nowMs)
             if (!debouncedPass) {
+                Log.i(
+                    TAG,
+                    "IG_SCROLL pkg=$PKG_INSTAGRAM eventType=${event.eventType} viewerId=$matchedViewerId isReelsUi=true inInstagramReels=$inInstagramReels result=IGNORED(debounce)"
+                )
                 return DetectionResult(true, false, isDmInitialReel = false, isDmSwipeOut = false)
             }
             val wasDmSwipe = inDmReelException
             inDmReelException = false
-            Log.d(TAG, "Instagram Reels swipe counted (wasDmSwipe=$wasDmSwipe)")
+            Log.i(
+                TAG,
+                "IG_SCROLL pkg=$PKG_INSTAGRAM eventType=${event.eventType} viewerId=$matchedViewerId isReelsUi=true inInstagramReels=$inInstagramReels wasDmSwipe=$wasDmSwipe result=COUNTED"
+            )
             return DetectionResult(true, true, isDmInitialReel = false, isDmSwipeOut = wasDmSwipe)
         }
 
@@ -358,12 +456,8 @@ class FeedDetector {
             )
 
         if (!isShortsUi) {
-            if (lastActiveFeedPkg == PKG_YOUTUBE &&
-                (otherTab ||
-                    visitedNodes >= MIN_FULL_SCREEN_NODES ||
-                    event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
-            ) {
-                Log.d(TAG, "Exited YouTube Shorts (otherTab=$otherTab nodes=$visitedNodes)")
+            if (lastActiveFeedPkg == PKG_YOUTUBE && otherTab) {
+                Log.i(TAG, "Exited YouTube Shorts (otherTab=$otherTab nodes=$visitedNodes)")
                 resetPackageState(PKG_YOUTUBE)
             }
             return if (lastActiveFeedPkg == PKG_YOUTUBE) {
@@ -391,6 +485,22 @@ class FeedDetector {
         isScrollEvent: Boolean,
         nowMs: Long
     ): DetectionResult {
+        val sourceId = event.source?.viewIdResourceName?.lowercase() ?: ""
+        if (sourceId.isNotEmpty() &&
+            (sourceId.contains("chat") ||
+                sourceId.contains("friends_feed") ||
+                sourceId.contains("discover") ||
+                sourceId.contains("stories") ||
+                sourceId.contains("snap_map") ||
+                sourceId.contains("camera"))
+        ) {
+            if (lastActiveFeedPkg == PKG_SNAPCHAT) {
+                Log.i(TAG, "Fast exit Snapchat Spotlight -> $sourceId")
+                resetPackageState(PKG_SNAPCHAT)
+            }
+            return DetectionResult(false, false, false, false)
+        }
+
         if (rootNode == null) {
             return if (lastActiveFeedPkg == PKG_SNAPCHAT) {
                 DetectionResult(true, false, false, false)
@@ -399,31 +509,31 @@ class FeedDetector {
             }
         }
 
-        val hasPrimaryId = hasAnyViewId(rootNode, PKG_SNAPCHAT, SNAPCHAT_SPOTLIGHT_IDS)
+        val hasExclusionId = hasAnyViewId(rootNode, PKG_SNAPCHAT, SNAPCHAT_EXCLUSION_IDS)
+        val hasPrimaryId = !hasExclusionId &&
+            hasAnyViewId(rootNode, PKG_SNAPCHAT, SNAPCHAT_SPOTLIGHT_IDS)
+
         var bfsMatched = false
         var otherTab = false
         var visitedNodes = 0
-        if (!hasPrimaryId) {
+        if (!hasExclusionId) {
             val bfs = quickScanGeneric(
                 rootNode = rootNode,
-                targetTabLabels = listOf("spotlight", "spotlight tab"),
-                otherTabLabels = listOf("chat", "camera", "stories", "map"),
-                positiveSubstrings = listOf("spotlight"),
-                negativeSubstrings = listOf("chat_input", "friends_feed")
+                targetTabLabels = listOf("spotlight", "spotlight tab", "spotlight feed"),
+                otherTabLabels = listOf("chat", "chats", "camera", "stories", "discover", "map", "for you"),
+                positiveSubstrings = if (hasPrimaryId) emptyList() else listOf("spotlight_feed", "spotlight_player", "spotlight_"),
+                negativeSubstrings = listOf("chat_input", "friends_feed", "chat_message", "discover_feed"),
+                maxNodes = 300
             )
             bfsMatched = bfs.positiveMatched || (bfs.selectedTargetTab && !bfs.otherTabSelected)
-            otherTab = bfs.otherTabSelected || bfs.negativeMatched
+            otherTab = bfs.otherTabSelected || bfs.negativeMatched || bfs.hasEditText
             visitedNodes = bfs.visitedNodes
         }
 
-        val isSpotlight = !otherTab && (hasPrimaryId || bfsMatched)
+        val isSpotlight = !hasExclusionId && !otherTab && (hasPrimaryId || bfsMatched)
         if (!isSpotlight) {
-            if (lastActiveFeedPkg == PKG_SNAPCHAT &&
-                (otherTab ||
-                    visitedNodes >= MIN_FULL_SCREEN_NODES ||
-                    event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
-            ) {
-                Log.d(TAG, "Exited Snapchat Spotlight (otherTab=$otherTab nodes=$visitedNodes)")
+            if (lastActiveFeedPkg == PKG_SNAPCHAT && (hasExclusionId || otherTab)) {
+                Log.i(TAG, "Exited Snapchat Spotlight (excl=$hasExclusionId otherTab=$otherTab nodes=$visitedNodes)")
                 resetPackageState(PKG_SNAPCHAT)
             }
             return if (lastActiveFeedPkg == PKG_SNAPCHAT) {
@@ -433,14 +543,15 @@ class FeedDetector {
             }
         }
 
-        val freshEntry = lastActiveFeedPkg != PKG_SNAPCHAT
         lastActiveFeedPkg = PKG_SNAPCHAT
-        val shouldCount = if (freshEntry) {
-            checkAndUpdateDebounce(PKG_SNAPCHAT, nowMs)
-        } else if (isScrollEvent) {
+        // Count Snapchat Spotlight ONLY on genuine vertical Spotlight scrolls (never on tab switches).
+        val shouldCount = if (isScrollEvent) {
             checkScrollAdvance(PKG_SNAPCHAT, event, nowMs)
         } else {
             false
+        }
+        if (shouldCount) {
+            Log.i(TAG, "Snapchat Spotlight scroll counted")
         }
         return DetectionResult(true, shouldCount, false, false)
     }
@@ -455,6 +566,68 @@ class FeedDetector {
             if (!found.isNullOrEmpty()) return true
         }
         return false
+    }
+
+    private fun isNodeVisibleOnScreen(
+        node: AccessibilityNodeInfo,
+        rootBounds: Rect
+    ): Boolean {
+        if (!node.isVisibleToUser) return false
+        if (rootBounds.isEmpty) return true
+        val nodeBounds = Rect()
+        node.getBoundsInScreen(nodeBounds)
+        if (nodeBounds.isEmpty) return false
+        return nodeBounds.right > rootBounds.left + 4 &&
+            nodeBounds.left < rootBounds.right - 4 &&
+            nodeBounds.bottom > rootBounds.top + 4 &&
+            nodeBounds.top < rootBounds.bottom - 4
+    }
+
+    private fun hasVisibleViewId(
+        rootNode: AccessibilityNodeInfo,
+        packagePrefix: String,
+        ids: List<String>,
+        rootBounds: Rect
+    ): Boolean {
+        for (id in ids) {
+            val found = rootNode.findAccessibilityNodeInfosByViewId("$packagePrefix:id/$id")
+            if (found.isNullOrEmpty()) continue
+            for (node in found) {
+                if (isNodeVisibleOnScreen(node, rootBounds)) return true
+            }
+        }
+        return false
+    }
+
+    private fun findVisibleFullScreenViewId(
+        rootNode: AccessibilityNodeInfo,
+        packagePrefix: String,
+        ids: List<String>,
+        rootBounds: Rect
+    ): String? {
+        val nodeBounds = Rect()
+        val hasRootBounds = !rootBounds.isEmpty
+        val minWidth = (rootBounds.width() * 0.75f).toInt()
+        val minHeight = (rootBounds.height() * 0.65f).toInt()
+        for (id in ids) {
+            val found = rootNode.findAccessibilityNodeInfosByViewId("$packagePrefix:id/$id")
+            if (found.isNullOrEmpty()) continue
+            for (node in found) {
+                if (!node.isVisibleToUser) continue
+                node.getBoundsInScreen(nodeBounds)
+                if (nodeBounds.isEmpty) continue
+                if (hasRootBounds) {
+                    val intersects = nodeBounds.right > rootBounds.left &&
+                        nodeBounds.left < rootBounds.right &&
+                        nodeBounds.bottom > rootBounds.top &&
+                        nodeBounds.top < rootBounds.bottom
+                    if (!intersects) continue
+                    if (nodeBounds.width() < minWidth || nodeBounds.height() < minHeight) continue
+                }
+                return id
+            }
+        }
+        return null
     }
 
     private fun isNonFeedScrollSource(event: AccessibilityEvent): Boolean {
@@ -503,7 +676,6 @@ class FeedDetector {
     }
 
     private data class IgQuickScanResult(
-        val positiveMatched: Boolean,
         val negativeMatched: Boolean,
         val negativeIdMatched: String?,
         val selectedReelsTab: Boolean,
@@ -514,16 +686,53 @@ class FeedDetector {
 
     private fun quickScanInstagram(
         rootNode: AccessibilityNodeInfo,
-        checkReelsMatch: Boolean
+        rootBounds: Rect,
+        ignoreHomeAndExplore: Boolean
     ): IgQuickScanResult {
-        var positiveMatched = false
         var selectedReelsTab = false
         var otherTabSelected = false
         var hasBlockingEditText = false
 
-        val otherTabLabels = setOf("home", "home tab", "search", "search and explore", "profile", "profile tab")
+        val otherTabLabels = setOf(
+            "home",
+            "home tab",
+            "search",
+            "search and explore",
+            "profile",
+            "profile tab",
+            "messages",
+            "direct"
+        )
         val reelsTabLabels = setOf("reels", "reels tab")
-        val negativeSubstrings = listOf("direct_", "reel_viewer", "story_viewer", "explore_", "search_edit")
+        val alwaysExcludedSubstrings = listOf(
+            "direct_thread_",
+            "direct_inbox_",
+            "thread_view_",
+            "message_thread_",
+            "message_list",
+            "inbox_refreshable",
+            "row_thread_composer",
+            "reel_viewer_root",
+            "reel_viewer_media_container",
+            "story_viewer_root",
+            "comment_list",
+            "comments_bottom_sheet"
+        )
+        val homeExploreSubstrings = listOf(
+            "explore_grid_",
+            "discovery_recycler",
+            "search_edit",
+            "search_bar",
+            "feed_recycler",
+            "main_feed",
+            "row_feed_",
+            "profile_header"
+        )
+        val negativeSubstrings = if (ignoreHomeAndExplore) {
+            alwaysExcludedSubstrings
+        } else {
+            alwaysExcludedSubstrings + homeExploreSubstrings
+        }
 
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(rootNode)
@@ -531,16 +740,17 @@ class FeedDetector {
 
         while (queue.isNotEmpty() && visited < MAX_BFS_NODES) {
             val node = queue.removeFirst()
+            if (!isNodeVisibleOnScreen(node, rootBounds)) continue
             visited++
 
             val viewId = node.viewIdResourceName ?: ""
             if (viewId.isNotEmpty()) {
                 for (neg in negativeSubstrings) {
                     if (viewId.contains(neg, ignoreCase = true)) {
+                        val shortViewId = viewId.substringAfterLast('/')
                         return IgQuickScanResult(
-                            positiveMatched = false,
                             negativeMatched = true,
-                            negativeIdMatched = neg,
+                            negativeIdMatched = shortViewId,
                             selectedReelsTab = false,
                             otherTabSelected = otherTabSelected,
                             hasBlockingEditText = hasBlockingEditText,
@@ -548,24 +758,12 @@ class FeedDetector {
                         )
                     }
                 }
-                if (checkReelsMatch && !positiveMatched &&
-                    IG_REEL_VIEWER_SUBSTRINGS.any { viewId.contains(it, ignoreCase = true) }
-                ) {
-                    positiveMatched = true
-                }
             }
 
-            // Search boxes and DM message composers indicate Explore/Search/DMs, not full-screen Reels.
+            // Any EditText (search bar, DM composer, or comment box) indicates user is not in pure stream viewing.
             val className = node.className?.toString() ?: ""
             if (className.endsWith("EditText")) {
-                val hint = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    node.hintText?.toString()?.lowercase() ?: ""
-                } else {
-                    ""
-                }
-                if (!hint.contains("comment")) {
-                    hasBlockingEditText = true
-                }
+                hasBlockingEditText = true
             }
 
             val desc = node.contentDescription?.toString()?.trim()?.lowercase() ?: ""
@@ -591,7 +789,6 @@ class FeedDetector {
         }
 
         return IgQuickScanResult(
-            positiveMatched = positiveMatched,
             negativeMatched = false,
             negativeIdMatched = null,
             selectedReelsTab = selectedReelsTab,
@@ -606,6 +803,7 @@ class FeedDetector {
         val negativeMatched: Boolean,
         val selectedTargetTab: Boolean,
         val otherTabSelected: Boolean,
+        val hasEditText: Boolean,
         val visitedNodes: Int
     )
 
@@ -614,18 +812,20 @@ class FeedDetector {
         targetTabLabels: List<String>,
         otherTabLabels: List<String>,
         positiveSubstrings: List<String>,
-        negativeSubstrings: List<String>
+        negativeSubstrings: List<String>,
+        maxNodes: Int = MAX_BFS_NODES
     ): GenericScanResult {
         var positiveMatched = false
         var negativeMatched = false
         var selectedTargetTab = false
         var otherTabSelected = false
+        var hasEditText = false
 
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(rootNode)
         var visited = 0
 
-        while (queue.isNotEmpty() && visited < MAX_BFS_NODES) {
+        while (queue.isNotEmpty() && visited < maxNodes) {
             val node = queue.removeFirst()
             visited++
 
@@ -633,11 +833,15 @@ class FeedDetector {
             if (viewId.isNotEmpty()) {
                 if (negativeSubstrings.any { viewId.contains(it, ignoreCase = true) }) {
                     negativeMatched = true
-                    return GenericScanResult(false, true, false, otherTabSelected, visited)
+                    return GenericScanResult(false, true, false, otherTabSelected, hasEditText, visited)
                 }
                 if (positiveSubstrings.any { viewId.contains(it, ignoreCase = true) }) {
                     positiveMatched = true
                 }
+            }
+
+            if (node.className?.toString()?.endsWith("EditText") == true) {
+                hasEditText = true
             }
 
             val desc = node.contentDescription?.toString()?.trim()?.lowercase() ?: ""
@@ -667,6 +871,7 @@ class FeedDetector {
             negativeMatched = negativeMatched,
             selectedTargetTab = selectedTargetTab,
             otherTabSelected = otherTabSelected,
+            hasEditText = hasEditText,
             visitedNodes = visited
         )
     }

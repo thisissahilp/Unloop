@@ -128,7 +128,7 @@ class FloatingReelPillOverlay(private val context: Context) {
             lastRenderedDaily = dailyCount
 
             if (firstShow || countChanged) {
-                Log.d(
+                Log.i(
                     TAG,
                     "showOrUpdate session=$sessionCount/$sessionCap daily=$dailyCount/$dailyCap nearCap=$isNearOrAtCap"
                 )
@@ -162,7 +162,7 @@ class FloatingReelPillOverlay(private val context: Context) {
             showing = false
             return
         }
-        Log.d(TAG, "Hiding floating pill")
+        Log.i(TAG, "Hiding floating pill")
         try {
             view.animate().cancel()
             windowManager.removeViewImmediate(view)
@@ -242,7 +242,7 @@ class FloatingReelPillOverlay(private val context: Context) {
             primaryCountText = primary
             secondaryText = secondary
             showing = true
-            Log.d(TAG, "Attached floating pill at y=${params.y}")
+            Log.i(TAG, "Attached floating pill at y=${params.y}")
         } catch (e: Exception) {
             Log.e(TAG, "Failed to attach floating pill: ${e.message}", e)
             pillContainer = null

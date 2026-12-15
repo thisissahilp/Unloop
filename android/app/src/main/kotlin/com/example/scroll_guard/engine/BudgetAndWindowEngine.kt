@@ -151,11 +151,12 @@ class BudgetAndWindowEngine(context: Context) {
     }
 
     fun shouldShowGreyscale(nowMs: Long = System.currentTimeMillis()): Boolean {
+        
         ensureDailyReset(nowMs)
         if (isGuiltFreeActive(nowMs)) return false
         if (!prefs.getBoolean(KEY_GREYSCALE_ENABLED, true)) return false
         val sessionCap = prefs.getInt(KEY_SESSION_CAP, MIN_STOP_THRESHOLD).coerceIn(MIN_STOP_THRESHOLD, 30)
-        val dailyCap = prefs.getInt(KEY_DAILY_CAP, 20).coerceIn(MIN_STOP_THRESHOLD, 100)
+        val dailyCap = prefs.getInt(KEY_DAILY_CAP, 20).coerceIn(MIN_STOP_THRESHOLD, 300)
         val sessionCount = prefs.getInt(KEY_SESSION_COUNT, 0)
         val dailyCount = prefs.getInt(KEY_DAILY_COUNT, 0)
         val sessionThreshold = ceil(sessionCap * 0.8).toInt()
@@ -211,7 +212,7 @@ class BudgetAndWindowEngine(context: Context) {
         }
 
         val sessionCap = prefs.getInt(KEY_SESSION_CAP, MIN_STOP_THRESHOLD).coerceIn(MIN_STOP_THRESHOLD, 30)
-        val dailyCap = prefs.getInt(KEY_DAILY_CAP, 20).coerceIn(MIN_STOP_THRESHOLD, 100)
+        val dailyCap = prefs.getInt(KEY_DAILY_CAP, 20).coerceIn(MIN_STOP_THRESHOLD, 300)
         val newSessionCount = prefs.getInt(KEY_SESSION_COUNT, 0) + 1
         val newDailyCount = prefs.getInt(KEY_DAILY_COUNT, 0) + 1
 
@@ -264,7 +265,7 @@ class BudgetAndWindowEngine(context: Context) {
         return mapOf(
             "enabledApps" to getEnabledApps(),
             "sessionCap" to prefs.getInt(KEY_SESSION_CAP, MIN_STOP_THRESHOLD).coerceIn(MIN_STOP_THRESHOLD, 30),
-            "dailyCap" to prefs.getInt(KEY_DAILY_CAP, 20).coerceIn(MIN_STOP_THRESHOLD, 100),
+            "dailyCap" to prefs.getInt(KEY_DAILY_CAP, 20).coerceIn(MIN_STOP_THRESHOLD, 300),
             "cooldownMinutes" to prefs.getInt(KEY_COOLDOWN_MINUTES, 30).coerceIn(5, 120),
             "guiltFreeEnabled" to prefs.getBoolean(KEY_GUILT_FREE_ENABLED, false),
             "guiltFreeStartMinutes" to prefs.getInt(KEY_GUILT_FREE_START, 1200),
@@ -309,7 +310,7 @@ class BudgetAndWindowEngine(context: Context) {
             editor.putInt(KEY_SESSION_CAP, it.coerceIn(MIN_STOP_THRESHOLD, 30))
         }
         (updates["dailyCap"] as? Number)?.toInt()?.let {
-            editor.putInt(KEY_DAILY_CAP, it.coerceIn(MIN_STOP_THRESHOLD, 100))
+            editor.putInt(KEY_DAILY_CAP, it.coerceIn(MIN_STOP_THRESHOLD, 300))
         }
         (updates["cooldownMinutes"] as? Number)?.toInt()?.let {
             editor.putInt(KEY_COOLDOWN_MINUTES, it.coerceIn(5, 120))
@@ -507,7 +508,7 @@ class BudgetAndWindowEngine(context: Context) {
             sessionCount = prefs.getInt(KEY_SESSION_COUNT, 0),
             sessionCap = prefs.getInt(KEY_SESSION_CAP, MIN_STOP_THRESHOLD).coerceIn(MIN_STOP_THRESHOLD, 30),
             dailyCount = prefs.getInt(KEY_DAILY_COUNT, 0),
-            dailyCap = prefs.getInt(KEY_DAILY_CAP, 20).coerceIn(MIN_STOP_THRESHOLD, 100)
+            dailyCap = prefs.getInt(KEY_DAILY_CAP, 20).coerceIn(MIN_STOP_THRESHOLD, 300)
         )
     }
 
@@ -519,7 +520,7 @@ class BudgetAndWindowEngine(context: Context) {
     ): Map<String, Any> {
         ensureDailyReset(nowMs)
         val sessionCap = prefs.getInt(KEY_SESSION_CAP, MIN_STOP_THRESHOLD).coerceIn(MIN_STOP_THRESHOLD, 30)
-        val dailyCap = prefs.getInt(KEY_DAILY_CAP, 20).coerceIn(MIN_STOP_THRESHOLD, 100)
+        val dailyCap = prefs.getInt(KEY_DAILY_CAP, 20).coerceIn(MIN_STOP_THRESHOLD, 300)
         val sessionCount = prefs.getInt(KEY_SESSION_COUNT, 0)
         val dailyCount = prefs.getInt(KEY_DAILY_COUNT, 0)
         val reelsBlockedToday = prefs.getInt(KEY_REELS_BLOCKED_TODAY, 0)

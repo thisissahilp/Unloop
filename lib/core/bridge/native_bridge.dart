@@ -95,7 +95,7 @@ class ScrollGuardConfig {
     return ScrollGuardConfig(
       enabledApps: apps.isEmpty ? ScrollGuardConfig.defaults().enabledApps : apps,
       sessionCap: ((map['sessionCap'] as num?)?.toInt() ?? 5).clamp(5, 30),
-      dailyCap: ((map['dailyCap'] as num?)?.toInt() ?? 20).clamp(5, 100),
+      dailyCap: ((map['dailyCap'] as num?)?.toInt() ?? 20).clamp(5, 300),
       cooldownMinutes: (map['cooldownMinutes'] as num?)?.toInt() ?? 30,
       guiltFreeEnabled: map['guiltFreeEnabled'] == true,
       guiltFreeStartMinutes:
@@ -183,7 +183,7 @@ class DashboardStats {
       sessionCount: (map['sessionCount'] as num?)?.toInt() ?? 0,
       sessionCap: ((map['sessionCap'] as num?)?.toInt() ?? 5).clamp(5, 30),
       dailyCount: dailyCount,
-      dailyCap: ((map['dailyCap'] as num?)?.toInt() ?? 20).clamp(5, 100),
+      dailyCap: ((map['dailyCap'] as num?)?.toInt() ?? 20).clamp(5, 300),
       reelsBlockedToday: (map['reelsBlockedToday'] as num?)?.toInt() ?? 0,
       timeSavedSeconds: (map['timeSavedSeconds'] as num?)?.toInt() ?? 0,
       isInCooldown: map['isInCooldown'] == true,
@@ -354,7 +354,7 @@ class NativeBridge {
     }
     if (sanitized['dailyCap'] is num) {
       sanitized['dailyCap'] =
-          (sanitized['dailyCap'] as num).round().clamp(5, 100);
+          (sanitized['dailyCap'] as num).round().clamp(5, 300);
     }
     final ok =
         await _methodChannel.invokeMethod<bool>('updateConfig', sanitized);
